@@ -1,6 +1,6 @@
 FROM node:22-alpine AS ui
 WORKDIR /ui
-RUN npm install --no-save react@19.1.0 react-dom@19.1.0 esbuild@0.25.5
+RUN npm install --no-save react@19.1.0 react-dom@19.1.0 esbuild@0.25.5 lucide-react@0.468.0
 COPY web/ .
 RUN mkdir dist && cp index.html style.css dist/ && ./node_modules/.bin/esbuild main.jsx --bundle --minify --outfile=dist/app.js
 

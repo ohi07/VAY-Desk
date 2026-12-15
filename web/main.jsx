@@ -1,3 +1,4 @@
+import {PanelLeft,Monitor,UserPlus,UserRound,Archive,Wrench,Ticket,Inbox,Clock,CheckCircle,Moon,Sun,LogOut,RefreshCw} from "lucide-react"
 import React, {useState, useEffect} from "react"
 import {createRoot} from "react-dom/client"
 
@@ -21,7 +22,7 @@ function Access({account,onDone,cancel}){
     } catch {setMessage("Server unavailable. Try again.")}
     finally {setPending(false)}
   }
-  return <main><form onSubmit={submit}>
+  return <main className="access"><form onSubmit={submit}><Brand/>
     <h2>{account?"Create account":"Sign in to VAY Desk"}</h2>
     <label>Username<input name="username" required pattern="[a-z0-9_.\-]{1,40}" placeholder="Lowercase letters, digits, dot, dash or underscore"/></label>
     <label>Password (12–128 characters)<input type="password" name="password" required minLength={12} maxLength={128} autoComplete={account?"new-password":"current-password"}/></label>
@@ -32,7 +33,17 @@ function Access({account,onDone,cancel}){
   </form></main>
 }
 
+function Brand(){
+  return <svg aria-hidden="true" viewBox="0 0 36 36"><path fill="#45d7ba" d="M0 4h10l10 19-5 10zM16 4h7l-4 8zM27 4h9L21 33h-4l-2-4z"/></svg>
+}
+
 function App(){
+  const [dark,theme] = useState(()=>localStorage.getItem("vay-theme")==="dark")
+  useEffect(()=>{document.documentElement.dataset.theme=dark?"dark":"light"},[dark])
+  function toggle(){
+    localStorage.setItem("vay-theme",dark?"light":"dark")
+    theme(!dark)
+  }
   const [account,setAccount] = useState(null)
   const [creating,create] = useState(false)
   const [notice,notify] = useState("")
@@ -50,12 +61,9 @@ function App(){
   }
   if(!account) return <Access onDone={setAccount}/>
   return <>
-    <header><strong><b>V</b> VAY Desk</strong><span>{account.username} · {account.role}</span>
-      {account.role==="admin" && <button onClick={()=>{notify("");create(true)}}>Add user</button>}
-      <button onClick={logout}>Sign out</button></header>
     {notice && <center role="status">{notice}</center>}
     {creating ? <Access account={account} cancel={()=>create(false)} onDone={u=>{create(false);notify("Created "+u.username)}}/> :
-      <Desk account={account} clear={clear}/>}
+      <Desk account={account} clear={clear} dark={dark} toggle={toggle} addUser={()=>{notify("");create(true)}} logout={logout}/>}
   </>
 }
 
@@ -126,7 +134,35 @@ function Thread({id,request}){
   </div>
 }
 
-function Desk({account,clear}){
+const priorities = ["Urgent","High","Normal","Low"]
+const colors = ["#13ac95","#778af4","#e4aa46","#a492bd"]
+
+function Chart({title,values,records,field,onPick,ring}){
+  const counts = values.map(v=>records.filter(r=>r[field]===v).length)
+  const percent = n=>100*n/(records.length||1)
+  let end = 0
+  const stops = counts.map((n,i)=>{
+    const start = end
+    end += percent(n)
+    return colors[i]+" "+start+"% "+end+"%"
+  })
+  return <article>
+    <h3>{title}</h3>
+    <div className="plot">
+      {ring && <div className="ring" aria-hidden="true" style={{background:records.length?"conic-gradient("+stops.join(",")+")":"var(--line)"}}>
+        <div>{records.length}<small>Total</small></div>
+      </div>}
+      <div className="legend">{values.map((v,i)=>
+        <button key={v} onClick={()=>onPick(v)} aria-label={"Filter "+title+" by "+v+" ("+counts[i]+")"}>
+          {ring && <i style={{background:colors[i]}}/>}{v}
+          {!ring && <span className="track"><div style={{width:percent(counts[i])+"%",background:colors[3-i]}}/></span>}
+          <b>{counts[i]}</b>
+        </button>)}</div>
+    </div>
+  </article>
+}
+
+function Desk({account,clear,dark,toggle,addUser,logout}){
   const employee = account.role==="employee"
   async function request(path,options={}){
     const res = await fetch(path,{...options,headers:{...options.headers,Authorization:"Bearer "+account.token}})
@@ -159,6 +195,9 @@ function Desk({account,clear}){
   }
   useEffect(()=>{refresh()},[])
   function tab(next){
+    choose("")
+    sort("Newest")
+    report("")
     switchTab(next)
     find("")
     filterBy("")
@@ -185,13 +224,44 @@ function Desk({account,clear}){
   }
   const field = (label,name,required=false)=><label>{label}<input name={name} maxLength="150" required={required} defaultValue={edit?.[name]}/></label>
   const choices = (label,name,list,value)=><label>{label}<select name={name} defaultValue={edit?.[name]||value}>{list.map(v=><option key={v}>{v}</option>)}</select></label>
-  return <>
-
+  const [compact,collapse] = useState(false)
+  const [priority,choose] = useState("")
+  const [order,sort] = useState("Newest")
+  const list = rows.filter(r=>!priority||(assets?(r.owner?"Assigned":"Unassigned"):r.priority)===priority)
+  if(order==="Oldest") list.reverse()
+  if(order==="Priority") list.sort((a,b)=>priorities.indexOf(a.priority)-priorities.indexOf(b.priority))
+  if(order==="Name") list.sort((a,b)=>a.name.localeCompare(b.name))
+  const nav = (Icon,label,action,active=false)=><button disabled={busy} title={label} aria-label={label} className={active?"active":""} onClick={action}><Icon/><span>{label}</span></button>
+  const metrics = assets ?
+    states.map((state,i)=>[state,data.assets.filter(a=>a.state===state).length,[Monitor,UserRound,Wrench,Archive][i]]) :
+    [["All tickets",data.tickets.length,Ticket],["Open",open.filter(t=>t.status==="Open").length,Inbox],["In progress",open.filter(t=>t.status==="In progress").length,Clock],["Resolved",data.tickets.length-open.length,CheckCircle]]
+  return <div className={compact?"shell compact":"shell"}>
+    <nav>
+      <div className="brand"><Brand/><span>VAY Desk</span></div>
+      {nav(PanelLeft,compact?"Expand sidebar":"Collapse sidebar",()=>collapse(!compact))}
+      {nav(Ticket,employee?"My tickets":"Tickets",()=>tab(false),!assets)}
+      {!employee && nav(Monitor,"Assets",()=>tab(true),assets)}
+      {account.role==="admin" && nav(UserPlus,"Add user",addUser)}
+      <div className="spacer"/>
+      {nav(dark?Sun:Moon,dark?"Light mode":"Dark mode",toggle)}
+      {nav(LogOut,"Sign out",logout)}
+    </nav>
     <main>
-      <section>{[["Active tickets",open.length],["Urgent",open.filter(t=>t.priority==="Urgent").length],["Assets",data.assets.length],["In repair",data.assets.filter(a=>a.state==="Repair").length]].slice(0,employee?2:4).map(([k,n])=>
-        <article key={k}>{k}<strong>{loaded?n:"—"}</strong></article>)}</section>
-      <nav>{(employee?["My tickets"]:["Tickets","Assets"]).map((v,i)=><button key={v} disabled={busy} className={assets===!!i?"active":""} onClick={()=>tab(!!i)}>{v}</button>)}
-        <button disabled={busy} onClick={refresh}>Refresh</button></nav>
+      <header>
+        <div><small>VAY / SERVICE DESK</small><h1>{assets?"Asset inventory":employee?"My tickets":"Ticket overview"}</h1></div>
+        <span className="profile">{account.username}<small>{account.role}</small></span>
+        <button title="Refresh" aria-label="Refresh" disabled={busy} onClick={refresh}><RefreshCw/></button>
+        {!edit && <button disabled={!loaded||busy} className="primary" onClick={()=>select({})}>+ {assets?"Register asset":"New ticket"}</button>}
+      </header>
+      {!edit && <>
+        <section>{metrics.map(([label,n,Icon],i)=>
+          <article key={label}><Icon style={{color:colors[i]}}/>{label}<strong>{loaded?n:"—"}</strong></article>)}</section>
+        {loaded && <div className="charts">
+          <Chart ring title={assets?"Asset condition":"Ticket status"} values={assets?states:statuses} records={assets?data.assets:data.tickets} field={assets?"state":"status"} onPick={v=>{find("");choose("");filterBy(v)}}/>
+          {assets ? <Chart title="Assignment" values={["Assigned","Unassigned"]} records={data.assets.map(a=>({group:a.owner?"Assigned":"Unassigned"}))} field="group" onPick={v=>{filterBy("");find("");choose(v)}}/> :
+            <Chart title="Ticket priority" values={priorities} records={data.tickets} field="priority" onPick={v=>{filterBy("");find("");choose(v)}}/>}
+        </div>}
+      </>}
       {error && <p role="alert">{error}</p>}
       {edit ? <><form onSubmit={save}>
         <h2>{edit.id?(edit.name||edit.title):assets?"Register asset":"New ticket"}</h2>
@@ -212,16 +282,29 @@ function Desk({account,clear}){
         {!(employee && edit.id) && <button disabled={busy} className="primary">Save</button>}
         <button type="button" disabled={busy} onClick={()=>{select(null);report("")}}>Cancel</button>
       </form>{!assets && edit.id && <Thread key={edit.id} id={edit.id} request={request}/>}</> : <>
-        <aside><input aria-label="Search" placeholder="Search records…" value={search} onChange={e=>find(e.target.value)}/>
-          <select aria-label="Filter" value={filter} onChange={e=>filterBy(e.target.value)}><option value="">All states</option>{(assets?states:statuses).map(s=><option key={s}>{s}</option>)}</select>
-          <button disabled={!loaded||busy} className="primary" onClick={()=>select({})}>+ {assets?"Register asset":"New ticket"}</button></aside>
-        {rows.map(r=><button key={r.id} className="row" onClick={()=>select(r)}>
-          <span>{r.tag||"#"+r.id}</span><div><strong>{r.name||r.title}</strong>{assets?r.owner||"Unassigned":[r.requester,asset(r.asset_id)?.tag,r.agent||"Unassigned"].filter(Boolean).join(" · ")}</div>
-          <span className={r.priority}>{r.priority}</span><em>{r.state||r.status}</em>
-        </button>)}
-        {!rows.length && <center>{!loaded?"Waiting for records…":filter||search?"No matching records":assets?"Register a device to track its support history.":"Create your first ticket to start the queue."}</center>}
+        <div className="panel">
+          <aside>
+            <input aria-label="Search" placeholder={assets?"Search assets…":"Search tickets…"} value={search} onChange={e=>find(e.target.value)}/>
+            {[[filter,filterBy,assets?states:statuses,"All states"],[priority,choose,assets?["Assigned","Unassigned"]:priorities,assets?"All assignments":"All priorities"],[order,sort,["Newest","Oldest",assets?"Name":"Priority"],"Sort"]].map(([value,set,items,label])=>
+              <select key={label} aria-label={label} value={value} onChange={e=>set(e.target.value)}>
+                {label!=="Sort" && <option value="">{label}</option>}
+                {items.map(v=><option key={v}>{v}</option>)}
+              </select>)}
+            <button onClick={()=>tab(assets)}>Reset</button>
+          </aside>
+          <div className="row headings"><span>{assets?"Tag":"ID"}</span><span>{assets?"Device":"Subject"}</span><span>{assets?"Owner":"Technician"}</span><span>{assets?"Tickets":"Priority"}</span><span>Status</span></div>
+          {list.map(r=><button key={r.id} className="row" onClick={()=>select(r)}>
+            <span>{r.tag||"#"+r.id}</span>
+            <span><strong>{r.name||r.title}</strong>{!assets && <small>{[r.requester,asset(r.asset_id)?.tag,r.created_at.slice(0,10)].filter(Boolean).join(" · ")}</small>}</span>
+            <span>{r.owner||r.agent||"Unassigned"}</span>
+            <span className={r.priority}>{assets?data.tickets.filter(t=>t.asset_id===r.id).length+" linked":r.priority}</span>
+            <em data-state={r.state||r.status}>{r.state||r.status}</em>
+          </button>)}
+          {!list.length && <center>{!loaded?"Loading…":filter||priority||search?"No matching records":assets?"Register your first device to track its history.":"Create your first ticket to start the queue."}</center>}
+          {loaded && <footer>{list.length} of {assets?data.assets.length:data.tickets.length} records</footer>}
+        </div>
       </>}
     </main>
-  </>
+  </div>
 }
 createRoot(document.getElementById("root")).render(<App/>)

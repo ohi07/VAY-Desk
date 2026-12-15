@@ -1,6 +1,6 @@
 # VAY Desk
 
-A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.3.0 · [MIT License](LICENSE) · [CI](https://github.com/ohi07/VAY-Desk/actions)
+A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.4.0 · [MIT License](LICENSE) · [CI](https://github.com/ohi07/VAY-Desk/actions)
 
 ## Start on Windows
 
@@ -58,3 +58,9 @@ Open a saved ticket to reply, upload a file or review activity. Select Reload to
 Attachments are stored in the database. Each file is limited to 5 MiB. PNG, JPEG, PDF and UTF-8 TXT files receive basic format checks only. There is no malware scanner or aggregate storage quota. Use trusted sample files.
 
 To upgrade from v0.2, back up the database, retain your .env and volume, then run `git pull --ff-only` and `docker compose up --build -d`. The activity table is added at startup. History begins with v0.3 and earlier changes are not reconstructed.
+
+## Dashboard in v0.4
+
+Select a chart label to filter the table. Charts summarize all records available to your account, while the footer shows how many match the current filters. Search, combine filters or sort the results. Reset clears the filters and restores newest first. Use Refresh to fetch changes.
+
+The sidebar collapses automatically on smaller screens. Use the moon or sun icon to switch themes. Only the theme preference is stored in local storage. To update from v0.3 keep your .env and volume, pull main and rebuild with `docker compose up --build -d`. No schema changes are required.

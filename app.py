@@ -70,7 +70,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="VAY Desk", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="VAY Desk", version="0.4.0", lifespan=lifespan)
 Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=150)]
 
