@@ -16,9 +16,11 @@ jobs:
       - run: python -m unittest -v
       - run: docker compose up --build -d
       - run: |
-          curl -fsS --retry 15 --retry-connrefused http://localhost:8000/api/desk
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://localhost:8000/api/desk
           curl -fsS http://localhost:8000/app.js -o /dev/null
           curl -fsS -H 'Content-Type: application/json' -d '{"tag":"PC1","name":"Desktop"}' http://localhost:8000/api/assets
           curl -fsS -H 'Content-Type: application/json' -d '{"title":"Offline","requester":"A","asset_id":1}' http://localhost:8000/api/tickets
+      - if: failure()
+        run: docker compose logs desk
       - if: always()
         run: docker compose down -v
