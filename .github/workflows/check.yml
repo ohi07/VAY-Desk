@@ -1,0 +1,24 @@
+name: Check VAY Desk
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    env:
+      DB_PASSWORD: ciTemporaryOnly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt httpx==0.28.1
+      - run: python -m unittest -v
+      - run: docker compose up --build -d
+      - run: |
+          curl -fsS --retry 15 --retry-connrefused http://localhost:8000/api/desk
+          curl -fsS http://localhost:8000/app.js -o /dev/null
+          curl -fsS -H 'Content-Type: application/json' -d '{"tag":"PC1","name":"Desktop"}' http://localhost:8000/api/assets
+          curl -fsS -H 'Content-Type: application/json' -d '{"title":"Offline","requester":"A","asset_id":1}' http://localhost:8000/api/tickets
+      - if: always()
+        run: docker compose down -v
