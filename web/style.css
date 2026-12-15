@@ -30,3 +30,10 @@ p{white-space:pre-wrap}
 center{padding:55px 15px}
 @media(max-width:650px){section{grid-template-columns:1fr 1fr}small{display:none}.row{flex-wrap:wrap;padding:12px}.row div{flex-basis:70%}button{padding:10px}}
 header{flex-wrap:wrap;overflow-wrap:anywhere}header button{font-size:15px}
+.thread{max-width:680px;margin:24px auto;overflow-wrap:anywhere}
+.thread article,.thread form{margin:10px 0;padding:16px}
+.thread article{font-size:13px;border-left:3px solid #118276}
+.thread p{margin:6px 0 0}
+.thread .comment{font-size:16px;color:#162940}
+.thread button{overflow-wrap:anywhere;max-width:100%}
+.thread input{width:100%}

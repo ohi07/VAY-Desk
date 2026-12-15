@@ -59,6 +59,73 @@ function App(){
   </>
 }
 
+function Thread({id,request}){
+  const [rows,show] = useState([])
+  const [error,report] = useState("")
+  const [busy,working] = useState(false)
+  const base = "/api/tickets/"+id
+  async function run(task){
+    working(true)
+    report("")
+    try {await task()}
+    catch(e){report(e.message)}
+    finally {working(false)}
+  }
+  async function api(path,options){
+    const res = await request(base+path,options)
+    if(!res.ok){
+      const {detail} = await res.json()
+      throw Error(typeof detail==="string"?detail:"Check your message or file and try again.")
+    }
+    return res
+  }
+  async function reload(){
+    show(await (await api("/activity")).json())
+  }
+  useEffect(()=>{run(reload)},[id])
+  function submit(e){
+    e.preventDefault()
+    const form = e.currentTarget
+    const data = new FormData(form)
+    run(async()=>{
+      if(data.has("file")){
+        await api("/files",{method:"POST",body:data})
+      }else{
+        await api("/comments",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({message:data.get("message")})})
+      }
+      form.reset()
+      await reload()
+    })
+  }
+  async function download(row){
+    const blob = await (await api("/files/"+row.id)).blob()
+    const link = document.createElement("a")
+    link.href = URL.createObjectURL(blob)
+    link.download = row.message
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+  }
+  return <div className="thread">
+    <h3>Conversation & activity <button disabled={busy} onClick={()=>run(reload)}>Reload</button></h3>
+    {rows.map(r=><article key={r.id}>
+      <strong>{r.author}</strong> · {r.created_at.replace("T"," ").slice(0,19)} UTC
+      {r.kind==="file"?<button disabled={busy} onClick={()=>run(()=>download(r))}>Download {r.message}</button>:
+        <p className={r.kind}>{r.message}</p>}
+    </article>)}
+    {error && <p role="alert">{error}</p>}
+    <form onSubmit={submit}>
+      <label>Reply<textarea name="message" rows="3" maxLength={4000} required/></label>
+      <button className="primary" disabled={busy}>Post reply</button>
+    </form>
+    <form onSubmit={submit}>
+      <label>Attachment · PNG, JPG, PDF or TXT up to 5 MiB
+        <input type="file" name="file" required accept=".png,.jpg,.jpeg,.pdf,.txt"/></label>
+      <button disabled={busy}>Upload file</button>
+    </form>
+  </div>
+}
+
 function Desk({account,clear}){
   const employee = account.role==="employee"
   async function request(path,options={}){
@@ -126,7 +193,7 @@ function Desk({account,clear}){
       <nav>{(employee?["My tickets"]:["Tickets","Assets"]).map((v,i)=><button key={v} disabled={busy} className={assets===!!i?"active":""} onClick={()=>tab(!!i)}>{v}</button>)}
         <button disabled={busy} onClick={refresh}>Refresh</button></nav>
       {error && <p role="alert">{error}</p>}
-      {edit ? <form onSubmit={save}>
+      {edit ? <><form onSubmit={save}>
         <h2>{edit.id?(edit.name||edit.title):assets?"Register asset":"New ticket"}</h2>
         {assets ? <>
           {!edit.id && <>{field("Asset tag","tag",true)}{field("Device name","name",true)}</>}
@@ -144,7 +211,7 @@ function Desk({account,clear}){
         </>}
         {!(employee && edit.id) && <button disabled={busy} className="primary">Save</button>}
         <button type="button" disabled={busy} onClick={()=>{select(null);report("")}}>Cancel</button>
-      </form> : <>
+      </form>{!assets && edit.id && <Thread key={edit.id} id={edit.id} request={request}/>}</> : <>
         <aside><input aria-label="Search" placeholder="Search records…" value={search} onChange={e=>find(e.target.value)}/>
           <select aria-label="Filter" value={filter} onChange={e=>filterBy(e.target.value)}><option value="">All states</option>{(assets?states:statuses).map(s=><option key={s}>{s}</option>)}</select>
           <button disabled={!loaded||busy} className="primary" onClick={()=>select({})}>+ {assets?"Register asset":"New ticket"}</button></aside>

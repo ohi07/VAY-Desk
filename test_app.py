@@ -1,3 +1,4 @@
+import secrets
 import os
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ class Workflow(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         os.environ["DB_FILE"] = temp.name + "/test.db"
-        os.environ["ADMIN_PASSWORD"] = "temporary-test-password"
+        os.environ["ADMIN_PASSWORD"] = secrets.token_hex(24)
         self.api = self.enterContext(TestClient(app))
 
         self.sign_in("admin")
@@ -32,16 +33,34 @@ class Workflow(unittest.TestCase):
         self.assertEqual(ticket["requester"], "alex")
         self.assertEqual(len(self.api.get("/api/desk").json()["tickets"]), 1)
         self.assertEqual(self.api.put("/api/tickets/1/triage", json=dict(status="Resolved")).status_code, 403)
+        base = "/api/tickets/1"
+        post = lambda name, data: self.api.post(base+"/files", files={"file": (name, data)})
+        self.assertEqual(post("x.png", b"bad").status_code, 422)
+        self.assertEqual(post("x.txt", b"a" * 5242881).status_code, 413)
+        self.assertEqual(self.api.post(base+"/comments", json={"message":"  "}).status_code, 422)
+        self.api.post(base+"/comments", json={"message":"Help please"})
+        item = post("log.txt", b"diagnostics").json()["id"]
+        path = base+"/files/"+str(item)
+        self.assertEqual(self.api.get(path).content, b"diagnostics")
         self.sign_in("sam")
+        self.assertEqual(self.api.get(path).status_code, 404)
+        self.assertEqual(self.api.get(base+"/activity").status_code, 404)
+        self.assertEqual(post("x.txt", b"test").status_code, 404)
+        self.assertEqual(self.api.post(base+"/comments", json={"message":"Hi"}).status_code, 404)
         self.assertEqual(self.api.get("/api/desk").json()["tickets"], [])
         self.sign_in("tech")
         self.assertEqual(self.api.post("/api/users", json=payload).status_code, 403)
         self.assertEqual(self.api.put("/api/tickets/1/triage", json=dict(status="Resolved")).status_code, 200)
 
+        self.assertEqual(self.api.get(path).content, b"diagnostics")
+        rows = self.api.get(base+"/activity").json()
+        self.assertEqual([r["kind"] for r in rows], ["created","comment","file","triage"])
+        self.assertEqual(rows[-1]["author"], "tech")
+
     def test_logout(self):
         self.assertEqual(self.api.post("/api/logout").status_code, 200)
         self.assertEqual(self.api.get("/api/desk").status_code, 401)
-        self.assertEqual(self.api.post("/api/login", json=dict(username="admin", password="bad-password")).status_code, 401)
+        self.assertEqual(self.api.post("/api/login", json=dict(username="admin", password=secrets.token_hex(24))).status_code, 401)
 
     def test_history(self):
         a = self.api.post("/api/assets", json=dict(tag="pc1", name="Desktop")).json()

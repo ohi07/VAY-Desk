@@ -1,6 +1,6 @@
 # VAY Desk
 
-A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.2.0 · [MIT License](LICENSE) · [CI](https://github.com/ohi07/VAY-Desk/actions)
+A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.3.0 · [MIT License](LICENSE) · [CI](https://github.com/ohi07/VAY-Desk/actions)
 
 ## Start on Windows
 
@@ -50,3 +50,11 @@ Use locally with sample data. Password reset, account deactivation, login thrott
 ## Contributing
 
 Open an issue or submit a pull request with tests. Run the unit suite first. The Chrome smoke test uses a fresh disposable database and creates test records. CI runs it automatically on pushes and pull requests. Never include credentials or real support records.
+
+## Ticket activity in v0.3
+
+Open a saved ticket to reply, upload a file or review activity. Select Reload to fetch new entries. Replies and files are immediately visible to staff and the submitting employee. There are no private notes. Each saved triage update records the resulting status and technician.
+
+Attachments are stored in the database. Each file is limited to 5 MiB. PNG, JPEG, PDF and UTF-8 TXT files receive basic format checks only. There is no malware scanner or aggregate storage quota. Use trusted sample files.
+
+To upgrade from v0.2, back up the database, retain your .env and volume, then run `git pull --ff-only` and `docker compose up --build -d`. The activity table is added at startup. History begins with v0.3 and earlier changes are not reconstructed.

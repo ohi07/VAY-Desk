@@ -1,3 +1,6 @@
+import re
+from urllib.parse import quote
+from fastapi import UploadFile, Response
 import hashlib
 import secrets
 import time
@@ -54,6 +57,11 @@ async def lifespan(app):
             fingerprint TEXT PRIMARY KEY, username TEXT REFERENCES accounts, expires BIGINT NOT NULL)""")
         query("""CREATE TABLE IF NOT EXISTS submissions (
             ticket_id INTEGER PRIMARY KEY REFERENCES tickets, username TEXT REFERENCES accounts)""")
+        query(f"""CREATE TABLE IF NOT EXISTS activity (
+            id {identity} PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets,
+            author TEXT NOT NULL REFERENCES accounts, kind TEXT NOT NULL, message TEXT NOT NULL,
+            payload BYTEA, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+        query("CREATE INDEX IF NOT EXISTS activity_ticket ON activity(ticket_id,id)")
         if not query("SELECT username FROM accounts LIMIT 1").fetchone():
             password = os.getenv("ADMIN_PASSWORD", "")
             if not 12 <= len(password) <= 128:
@@ -62,7 +70,7 @@ async def lifespan(app):
     yield
 
 
-app = FastAPI(title="VAY Desk", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="VAY Desk", version="0.3.0", lifespan=lifespan)
 Required = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=150)]
 
@@ -202,6 +210,7 @@ def create(t: Ticket, user=Depends(current)):
                              VALUES (?,?,?,?,?,'','Open') RETURNING *""",
                           (t.title, t.requester, t.details, t.priority, t.asset_id)).fetchone())
         query("INSERT INTO submissions VALUES (?,?)", (ticket["id"], user["username"]))
+        record(query, ticket["id"], user, "created", "Opened ticket")
         return ticket
 
 
@@ -220,7 +229,86 @@ def assign(id: int, a: Assignment, user=Depends(staff)):
 
 @app.put("/api/tickets/{id}/triage")
 def triage(id: int, t: Triage, user=Depends(staff)):
-    return update("UPDATE tickets SET agent=?, status=? WHERE id=? RETURNING *", (t.agent, t.status, id))
+    with database() as query:
+        ticket = query("UPDATE tickets SET agent=?, status=? WHERE id=? RETURNING *",
+                       (t.agent, t.status, id)).fetchone()
+        if not ticket:
+            raise HTTPException(404, "Ticket missing")
+        message = f"Status: {t.status} · Technician: {t.agent or 'Unassigned'}"
+        record(query, id, user, "triage", message)
+        return dict(ticket)
+
+
+def authorize(query, ticket, user):
+    sql = "SELECT id FROM tickets WHERE id=?"
+    params = [ticket]
+    if user["role"] == "employee":
+        sql += " AND EXISTS (SELECT 1 FROM submissions WHERE ticket_id=tickets.id AND username=?)"
+        params.append(user["username"])
+    if not query(sql, params).fetchone():
+        raise HTTPException(404, "Ticket missing")
+
+
+def record(query, ticket, user, kind, message, payload=None):
+    row = query("""INSERT INTO activity(ticket_id, author, kind, message, payload)
+                   VALUES (?,?,?,?,?) RETURNING id""",
+                (ticket, user["username"], kind, message, payload)).fetchone()
+    return {"id": row["id"]}
+
+
+@app.get("/api/tickets/{ticket}/activity")
+def timeline(ticket: int, user=Depends(current)):
+    with database() as query:
+        authorize(query, ticket, user)
+        return [dict(row) for row in query("""SELECT id,author,kind,message,created_at
+            FROM activity WHERE ticket_id=? ORDER BY id""", (ticket,))]
+
+
+class Reply(Record):
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+
+@app.post("/api/tickets/{ticket}/comments", status_code=201)
+def comment(ticket: int, body: Reply, user=Depends(current)):
+    with database() as query:
+        authorize(query, ticket, user)
+        return record(query, ticket, user, "comment", body.message)
+
+
+@app.post("/api/tickets/{ticket}/files", status_code=201)
+def attach(ticket: int, file: UploadFile, user=Depends(current)):
+    with database() as query:
+        authorize(query, ticket, user)
+        name = file.filename or ""
+        if not re.fullmatch(r"[\w -][\w .()-]{0,115}\.(png|jpg|jpeg|pdf|txt)", name, re.I):
+            raise HTTPException(422, "Use a simple PNG, JPG, PDF or TXT filename up to 120 characters")
+        data = file.file.read(5*1024*1024+1)
+        if len(data) > 5*1024*1024:
+            raise HTTPException(413, "File exceeds 5 MiB")
+        suffix = name.rsplit(".", 1)[1].lower()
+        signatures = {"png": b"\x89PNG\r\n\x1a\n", "jpg": b"\xff\xd8\xff",
+                      "jpeg": b"\xff\xd8\xff", "pdf": b"%PDF-"}
+        if not data or not data.startswith(signatures.get(suffix, b"")):
+            raise HTTPException(422, "Empty file or incorrect file type")
+        if suffix == "txt":
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise HTTPException(422, "Use UTF-8 text")
+        return record(query, ticket, user, "file", name, data)
+
+
+@app.get("/api/tickets/{ticket}/files/{item}")
+def download(ticket: int, item: int, user=Depends(current)):
+    with database() as query:
+        authorize(query, ticket, user)
+        row = query("SELECT payload,message FROM activity WHERE ticket_id=? AND id=? AND kind='file'",
+                    (ticket, item)).fetchone()
+        if not row:
+            raise HTTPException(404, "File missing")
+        return Response(bytes(row["payload"]), media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(row["message"]),
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 if os.path.isdir("dist"):

@@ -5,10 +5,14 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    env:
-      ADMIN_PASSWORD: temporary-browser-test
-      DB_PASSWORD: ciTemporaryOnly
     steps:
+      - name: Generate disposable test credentials
+        run: |
+          for key in DB_PASSWORD ADMIN_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
