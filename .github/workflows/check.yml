@@ -6,6 +6,7 @@ jobs:
   smoke:
     runs-on: ubuntu-latest
     env:
+      ADMIN_PASSWORD: temporary-browser-test
       DB_PASSWORD: ciTemporaryOnly
     steps:
       - uses: actions/checkout@v4
@@ -16,10 +17,10 @@ jobs:
       - run: python -m unittest -v
       - run: docker compose up --build -d
       - run: |
-          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://localhost:8000/api/desk
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://127.0.0.1:8000/openapi.json
           curl -fsS http://localhost:8000/app.js -o /dev/null
-          curl -fsS -H 'Content-Type: application/json' -d '{"tag":"PC1","name":"Desktop"}' http://localhost:8000/api/assets
-          curl -fsS -H 'Content-Type: application/json' -d '{"title":"Offline","requester":"A","asset_id":1}' http://localhost:8000/api/tickets
+      - run: npm install --no-save playwright@1.55.1
+      - run: node smoke.cjs
       - if: failure()
         run: docker compose logs desk
       - if: always()

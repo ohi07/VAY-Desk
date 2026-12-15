@@ -29,3 +29,4 @@ label>*{min-width:0}
 p{white-space:pre-wrap}
 center{padding:55px 15px}
 @media(max-width:650px){section{grid-template-columns:1fr 1fr}small{display:none}.row{flex-wrap:wrap;padding:12px}.row div{flex-basis:70%}button{padding:10px}}
+header{flex-wrap:wrap;overflow-wrap:anywhere}header button{font-size:15px}

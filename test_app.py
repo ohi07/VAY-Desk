@@ -13,7 +13,35 @@ class Workflow(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         os.environ["DB_FILE"] = temp.name + "/test.db"
+        os.environ["ADMIN_PASSWORD"] = "temporary-test-password"
         self.api = self.enterContext(TestClient(app))
+
+        self.sign_in("admin")
+
+    def sign_in(self, name):
+        response = self.api.post("/api/login", json=dict(username=name, password=os.environ["ADMIN_PASSWORD"]))
+        self.api.headers["Authorization"] = "Bearer " + response.json()["token"]
+
+    def test_permissions(self):
+        for name, role in [("alex", "employee"), ("sam", "employee"), ("tech", "technician")]:
+            payload = dict(username=name, password=os.environ["ADMIN_PASSWORD"], role=role)
+            self.assertEqual(self.api.post("/api/users", json=payload).status_code, 201)
+        self.sign_in("alex")
+        self.assertEqual(self.api.post("/api/assets", json=dict(tag="A", name="PC")).status_code, 403)
+        ticket = self.api.post("/api/tickets", json=dict(title="Help", requester="sam")).json()
+        self.assertEqual(ticket["requester"], "alex")
+        self.assertEqual(len(self.api.get("/api/desk").json()["tickets"]), 1)
+        self.assertEqual(self.api.put("/api/tickets/1/triage", json=dict(status="Resolved")).status_code, 403)
+        self.sign_in("sam")
+        self.assertEqual(self.api.get("/api/desk").json()["tickets"], [])
+        self.sign_in("tech")
+        self.assertEqual(self.api.post("/api/users", json=payload).status_code, 403)
+        self.assertEqual(self.api.put("/api/tickets/1/triage", json=dict(status="Resolved")).status_code, 200)
+
+    def test_logout(self):
+        self.assertEqual(self.api.post("/api/logout").status_code, 200)
+        self.assertEqual(self.api.get("/api/desk").status_code, 401)
+        self.assertEqual(self.api.post("/api/login", json=dict(username="admin", password="bad-password")).status_code, 401)
 
     def test_history(self):
         a = self.api.post("/api/assets", json=dict(tag="pc1", name="Desktop")).json()

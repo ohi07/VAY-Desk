@@ -1,6 +1,6 @@
 # VAY Desk
 
-A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.1.0.
+A local IT helpdesk and equipment register built with React, FastAPI and PostgreSQL. Version 0.2.0 · [MIT License](LICENSE) · [CI](https://github.com/ohi07/VAY-Desk/actions)
 
 ## Start on Windows
 
@@ -10,8 +10,13 @@ With Docker Desktop running in Linux container mode, open PowerShell in a new wo
 git clone https://github.com/ohi07/VAY-Desk.git
 Set-Location VAY-Desk
 "DB_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Set-Content -Encoding ascii .env
+"ADMIN_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Add-Content -Encoding ascii .env
 docker compose up --build -d
 ```
+
+Sign in as `admin` using ADMIN_PASSWORD from .env. Keep this file private. On other platforms set both variables to separate random alphanumeric strings of 32 characters.
+
+**Upgrading from 0.1** Keep the existing .env and DB_PASSWORD. Back up PostgreSQL, pull main, run only the ADMIN_PASSWORD line once, then rebuild with Docker Compose. Existing tickets remain staff-only because old requester names were unverified. Changing ADMIN_PASSWORD after initialization does not reset the account.
 
 Create .env once. Keep the same password for the existing PostgreSQL volume. On other platforms, put DB_PASSWORD followed by an equals sign and a random alphanumeric password in .env.
 
@@ -30,6 +35,18 @@ The Docker build bundles the React client with esbuild. FastAPI serves the UI an
 
 With Python 3.12 in a virtual environment, run `pip install -r requirements.txt httpx==0.28.1` then `python -m unittest -v`. Tests use temporary databases. CI also builds the containers and exercises the PostgreSQL API.
 
-## Scope
+## Access and limitations
 
-Single-operator prototype. Anyone with access can read and edit all records. Keep the loopback binding and use sample data. Before shared deployment add authentication, role permissions, audit history, migrations and backups. The dashboard loads all records and refreshes on save or manual refresh.
+| Role | Access |
+| --- | --- |
+| Employee | Submit tickets and read their own submissions |
+| Technician | Read and triage all tickets, manage assets and link devices when creating tickets |
+| Admin | Technician permissions plus account creation via Add user |
+
+Usernames use lowercase letters, digits, dots, underscores and hyphens. Passwords require 12–128 characters. Each login issues an eight-hour bearer token held in page memory. Reloading requires another login. Sign out revokes the current token. For API calls send an Authorization header with Bearer followed by the token from POST /api/login.
+
+Use locally with sample data. Password reset, account deactivation, login throttling, HTTPS, audit logs and automated backups remain future work. Technician and asset owner fields are descriptive text. They do not grant permissions.
+
+## Contributing
+
+Open an issue or submit a pull request with tests. Run the unit suite first. The Chrome smoke test uses a fresh disposable database and creates test records. CI runs it automatically on pushes and pull requests. Never include credentials or real support records.

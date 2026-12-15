@@ -4,7 +4,69 @@ import {createRoot} from "react-dom/client"
 const statuses = ["Open","In progress","Resolved"]
 const states = ["Available","In use","Repair","Retired"]
 
-function Desk(){
+function Access({account,onDone,cancel}){
+  const [message,setMessage] = useState("")
+  const [pending,setPending] = useState(false)
+  async function submit(e){
+    e.preventDefault()
+    setPending(true)
+    try {
+      const res = await fetch(account?"/api/users":"/api/login",{
+        method:"POST",headers:{"Content-Type":"application/json",...(account?{Authorization:"Bearer "+account.token}:{})},
+        body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))
+      })
+      const data = await res.json()
+      if(!res.ok) setMessage(typeof data.detail==="string"?data.detail:"Check username and password format.")
+      else onDone(data)
+    } catch {setMessage("Server unavailable. Try again.")}
+    finally {setPending(false)}
+  }
+  return <main><form onSubmit={submit}>
+    <h2>{account?"Create account":"Sign in to VAY Desk"}</h2>
+    <label>Username<input name="username" required pattern="[a-z0-9_.\-]{1,40}" placeholder="Lowercase letters, digits, dot, dash or underscore"/></label>
+    <label>Password (12–128 characters)<input type="password" name="password" required minLength={12} maxLength={128} autoComplete={account?"new-password":"current-password"}/></label>
+    {account && <label>Role<select name="role"><option>employee</option><option>technician</option><option>admin</option></select></label>}
+    {message && <p role="alert">{message}</p>}
+    <button className="primary" disabled={pending}>{account?"Create account":"Sign in"}</button>
+    {account && <button type="button" onClick={cancel}>Cancel</button>}
+  </form></main>
+}
+
+function App(){
+  const [account,setAccount] = useState(null)
+  const [creating,create] = useState(false)
+  const [notice,notify] = useState("")
+  function clear(){
+    create(false)
+    setAccount(null)
+    notify("")
+  }
+  async function logout(){
+    try {
+      const res = await fetch("/api/logout",{method:"POST",headers:{Authorization:"Bearer "+account.token}})
+      if(res.ok || res.status===401) return clear()
+    } catch {}
+    notify("Sign out failed. Please retry.")
+  }
+  if(!account) return <Access onDone={setAccount}/>
+  return <>
+    <header><strong><b>V</b> VAY Desk</strong><span>{account.username} · {account.role}</span>
+      {account.role==="admin" && <button onClick={()=>{notify("");create(true)}}>Add user</button>}
+      <button onClick={logout}>Sign out</button></header>
+    {notice && <center role="status">{notice}</center>}
+    {creating ? <Access account={account} cancel={()=>create(false)} onDone={u=>{create(false);notify("Created "+u.username)}}/> :
+      <Desk account={account} clear={clear}/>}
+  </>
+}
+
+function Desk({account,clear}){
+  const employee = account.role==="employee"
+  async function request(path,options={}){
+    const res = await fetch(path,{...options,headers:{...options.headers,Authorization:"Bearer "+account.token}})
+    if(res.status===401) clear()
+    return res
+  }
+
   const [data,setData] = useState({assets:[],tickets:[]})
   const [assets,switchTab] = useState(false)
   const [edit,select] = useState(null)
@@ -21,7 +83,7 @@ function Desk(){
 
   async function refresh(){
     try {
-      const res = await fetch("/api/desk")
+      const res = await request("/api/desk")
       if(!res.ok) throw Error()
       setData(await res.json())
       ready(true)
@@ -42,7 +104,7 @@ function Desk(){
     const suffix = edit.id ? "/"+edit.id+(assets?"/assignment":"/triage") : ""
     setBusy(true)
     try{
-      const res = await fetch("/api/"+(assets?"assets":"tickets")+suffix,{
+      const res = await request("/api/"+(assets?"assets":"tickets")+suffix,{
         method:edit.id?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
       })
       if(!res.ok){
@@ -57,11 +119,11 @@ function Desk(){
   const field = (label,name,required=false)=><label>{label}<input name={name} maxLength="150" required={required} defaultValue={edit?.[name]}/></label>
   const choices = (label,name,list,value)=><label>{label}<select name={name} defaultValue={edit?.[name]||value}>{list.map(v=><option key={v}>{v}</option>)}</select></label>
   return <>
-    <header><strong><b>V</b> VAY Desk</strong><small>IT OPERATIONS</small></header>
+
     <main>
-      <section>{[["Active tickets",open.length],["Urgent",open.filter(t=>t.priority==="Urgent").length],["Assets",data.assets.length],["In repair",data.assets.filter(a=>a.state==="Repair").length]].map(([k,n])=>
+      <section>{[["Active tickets",open.length],["Urgent",open.filter(t=>t.priority==="Urgent").length],["Assets",data.assets.length],["In repair",data.assets.filter(a=>a.state==="Repair").length]].slice(0,employee?2:4).map(([k,n])=>
         <article key={k}>{k}<strong>{loaded?n:"—"}</strong></article>)}</section>
-      <nav>{["Tickets","Assets"].map((v,i)=><button key={v} disabled={busy} className={assets===!!i?"active":""} onClick={()=>tab(!!i)}>{v}</button>)}
+      <nav>{(employee?["My tickets"]:["Tickets","Assets"]).map((v,i)=><button key={v} disabled={busy} className={assets===!!i?"active":""} onClick={()=>tab(!!i)}>{v}</button>)}
         <button disabled={busy} onClick={refresh}>Refresh</button></nav>
       {error && <p role="alert">{error}</p>}
       {edit ? <form onSubmit={save}>
@@ -73,14 +135,14 @@ function Desk(){
             {data.tickets.filter(t=>t.asset_id===edit.id).map(t=><p key={t.id}>#{t.id} {t.title} · {t.status}</p>)}</div>}
         </> : edit.id ? <>
           <p>#{edit.id} · {edit.requester} · {edit.priority} · {asset(edit.asset_id)?.tag||"No asset"} · {edit.created_at}</p>
-          <p>{edit.details}</p>{field("Technician","agent")}{choices("Status","status",statuses)}
+          <p>{edit.details}</p>{!employee && <>{field("Technician","agent")}{choices("Status","status",statuses)}</>}
         </> : <>
-          {field("Subject","title",true)}{field("Requested by","requester",true)}
+          {field("Subject","title",true)}{employee?<input type="hidden" name="requester" value={account.username}/>:field("Requested by","requester",true)}
           {choices("Priority","priority",["Low","Normal","High","Urgent"],"Normal")}
-          <label>Linked asset<select name="asset_id"><option value="">No asset</option>{data.assets.map(a=><option key={a.id} value={a.id}>{a.tag} · {a.name}</option>)}</select></label>
+          {!employee && <label>Linked asset<select name="asset_id"><option value="">No asset</option>{data.assets.map(a=><option key={a.id} value={a.id}>{a.tag} · {a.name}</option>)}</select></label>}
           <label>Details<textarea name="details" maxLength="4000" rows="4"/></label>
         </>}
-        <button disabled={busy} className="primary">Save</button>
+        {!(employee && edit.id) && <button disabled={busy} className="primary">Save</button>}
         <button type="button" disabled={busy} onClick={()=>{select(null);report("")}}>Cancel</button>
       </form> : <>
         <aside><input aria-label="Search" placeholder="Search records…" value={search} onChange={e=>find(e.target.value)}/>
@@ -95,4 +157,4 @@ function Desk(){
     </main>
   </>
 }
-createRoot(document.getElementById("root")).render(<Desk/>)
+createRoot(document.getElementById("root")).render(<App/>)
