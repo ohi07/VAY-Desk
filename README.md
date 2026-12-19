@@ -9,16 +9,17 @@ With Docker Desktop running in Linux container mode, open PowerShell in a new wo
 ```powershell
 git clone https://github.com/ohi07/VAY-Desk.git
 Set-Location VAY-Desk
-"DB_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Set-Content -Encoding ascii .env
-"ADMIN_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Add-Content -Encoding ascii .env
+if (Test-Path .env) { throw "Existing .env found. Keep it and skip credential generation." }
+@(
+    "DB_PASSWORD=$([guid]::NewGuid().ToString('N'))"
+    "ADMIN_PASSWORD=$([guid]::NewGuid().ToString('N'))"
+) | Out-File -FilePath .env -Encoding ascii -NoClobber
 docker compose up --build -d
 ```
 
 Sign in as `admin` using ADMIN_PASSWORD from .env. Keep this file private. On other platforms set both variables to separate random alphanumeric strings of 32 characters.
 
 **Upgrading from 0.1** Keep the existing .env and DB_PASSWORD. Back up PostgreSQL, pull main, run only the ADMIN_PASSWORD line once, then rebuild with Docker Compose. Existing tickets remain staff-only because old requester names were unverified. Changing ADMIN_PASSWORD after initialization does not reset the account.
-
-Create .env once. Keep the same password for the existing PostgreSQL volume. On other platforms, put DB_PASSWORD followed by an equals sign and a random alphanumeric password in .env.
 
 Open [VAY Desk](http://127.0.0.1:8000) or the [API explorer](http://127.0.0.1:8000/docs). Run `docker compose logs -f desk` for startup diagnostics. Stop with `docker compose down` and restart with `docker compose up -d`. The named volume retains records.
 
